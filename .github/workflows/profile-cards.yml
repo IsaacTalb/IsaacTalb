@@ -1,0 +1,69 @@
+name: Profile cards
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-cards
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Generate profile cards
+        uses: seijikohara/profile-cards-action@f8ed82a9e2cac81cd060adbf6e30a8b01bc7e3b2
+        with:
+          github-token: ${{ github.token }}
+          username: IsaacTalb
+          cards: overview,languages,contributions
+          layout: combined
+          output-dir: assets/profile
+          themes: light,dark
+          palette: blue
+          commit: false
+      - name: Publish cards and enable README images
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+          for theme in ('dark', 'light'):
+              p = Path(f'assets/profile/cards.{theme}.svg')
+              assert p.stat().st_size > 1000
+              assert ET.parse(p).getroot().tag.endswith('svg')
+          readme = Path('README.md')
+          text = readme.read_text()
+          start = '<!-- profile-cards:start -->'
+          end = '<!-- profile-cards:end -->'
+          block = """<!-- profile-cards:start -->
+          <a href="https://github.com/IsaacTalb#contribution-activity">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="./assets/profile/cards.dark.svg" />
+              <img src="./assets/profile/cards.light.svg" alt="GitHub overview, public repository languages and contribution calendar" width="100%" />
+            </picture>
+          </a>
+
+          [Contribution activity](https://github.com/IsaacTalb#contribution-activity) · [Public repositories](https://github.com/IsaacTalb?tab=repositories)
+          <!-- profile-cards:end -->"""
+          block = '\n'.join(line[10:] if line.startswith('          ') else line for line in block.splitlines())
+          pattern = re.escape(start) + r'.*?' + re.escape(end)
+          updated, count = re.subn(pattern, lambda _: block, text, count=1, flags=re.S)
+          assert count == 1, 'README profile card markers are missing'
+          if updated != text:
+              readme.write_text(updated)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md assets/profile/cards.dark.svg assets/profile/cards.light.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "chore(profile): refresh GitHub cards"
+          git push
