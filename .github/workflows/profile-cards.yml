@@ -2,6 +2,9 @@ name: Profile cards
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/profile-cards.yml']
   schedule:
     - cron: '23 3 * * *'
 
